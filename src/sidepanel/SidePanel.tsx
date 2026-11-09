@@ -1,3 +1,4 @@
+import type React from 'react'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import StudyUI from '../options/StudyUI'
 import { STUDY_MODES } from '../shared/studyModes'
@@ -9,13 +10,13 @@ import { DEFAULT_SETTINGS, SavedItem, Settings, StudyMode } from '../shared/type
 import type { StudyTheme } from '../shared/studyTheme'
 
 // Same glyph the study screen and the on-page dictionary use for read-aloud.
-function SpeakerButton({ word, speaking, theme, onClick }: { word: string; speaking: boolean; theme: StudyTheme; onClick: () => void }) {
+function SpeakerButton({ label, speaking, theme, onClick, size = 36, align = 'center' }: { label: string; speaking: boolean; theme: StudyTheme; onClick: () => void; size?: number; align?: 'center' | 'start' }) {
   const [hot, setHot] = useState(false)
   const [focused, setFocused] = useState(false)
   return (
     <button
       type="button"
-      aria-label={`Play pronunciation of ${word}`}
+      aria-label={label}
       aria-pressed={speaking}
       onClick={e => { e.stopPropagation(); onClick() }}
       onMouseEnter={() => setHot(true)}
@@ -23,8 +24,8 @@ function SpeakerButton({ word, speaking, theme, onClick }: { word: string; speak
       onFocus={e => setFocused(e.currentTarget.matches(':focus-visible'))}
       onBlur={() => setFocused(false)}
       style={{
-        flexShrink: 0, alignSelf: 'center', width: 36, height: 36, minWidth: 36, borderRadius: '50%', cursor: 'pointer',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18, lineHeight: 1, padding: 0,
+        flexShrink: 0, alignSelf: align === 'start' ? 'flex-start' : 'center', width: size, height: size, minWidth: size, borderRadius: '50%', cursor: 'pointer',
+        display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: size < 36 ? 14 : 18, lineHeight: 1, padding: 0,
         background: speaking ? theme.primary : hot ? theme.inset : 'none',
         border: `1px solid ${speaking || focused ? theme.primary : 'transparent'}`,
         outline: focused ? `2px solid ${theme.primary}` : 'none', outlineOffset: 1,
@@ -65,7 +66,11 @@ export default function SidePanel() {
   // running session: words saved meanwhile are picked up at the next Start.
   const [sessionItems, setSessionItems] = useState<SavedItem[] | null>(null)
   const scheme = useColorScheme()
+  // Key of what is speaking: `<id>` for a word, `<id>-sentence` for its sentence.
   const [speakingId, setSpeakingId] = useState<string | null>(null)
+  const [hoverId, setHoverId] = useState<string | null>(null)
+  const [focusId, setFocusId] = useState<string | null>(null)
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set())
   const [speakError, setSpeakError] = useState<string | null>(null)
   // Identifies the latest speak attempt so a superseded one can't clear the active state.
   const speakSeq = useRef(0)
@@ -119,8 +124,16 @@ export default function SidePanel() {
 
   useEffect(() => () => { if (inFlight.current > 0) stopSpeaking() }, [])
 
-  function toggleSpeak(item: SavedItem) {
-    if (speakingId === item.id) {
+  function toggleExpanded(id: string) {
+    setExpandedIds(prev => {
+      const next = new Set(prev)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  }
+
+  function toggleSpeak(key: string, text: string, lang: string | undefined) {
+    if (speakingId === key) {
       speakSeq.current++
       setSpeakingId(null)
       stopOwnSpeech()
@@ -128,9 +141,9 @@ export default function SidePanel() {
     }
     const seq = ++speakSeq.current
     setSpeakError(null)
-    setSpeakingId(item.id)
+    setSpeakingId(key)
     inFlight.current++
-    speak(item.text, { lang: item.sourceLang }).then(res => {
+    speak(text, { lang }).then(res => {
       inFlight.current--
       if (seq !== speakSeq.current) return
       setSpeakingId(null)
@@ -204,25 +217,73 @@ export default function SidePanel() {
             <div role="alert" style={{ fontSize: 12, color: t.error, overflowWrap: 'anywhere' }}>{speakError}</div>
           )}
           <ul style={{ listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {items.map(i => (
-              <li
-                key={i.id}
-                style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 10px', background: t.card, border: `1px solid ${t.borderSoft}`, borderRadius: 8, minWidth: 0 }}
-              >
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
-                    <span style={{ fontSize: 14, fontWeight: 600, color: t.strong, overflowWrap: 'anywhere' }}>{i.text}</span>
-                    {i.phonetics && (
-                      <span style={{ fontSize: 12, color: t.muted, overflowWrap: 'anywhere' }}>{i.phonetics}</span>
-                    )}
+            {items.map(i => {
+              // Same rule as the Library: only saved words with sentence context expand.
+              const hasContext = !!i.translation && !!(i.prefix || i.suffix)
+              const open = hasContext && expandedIds.has(i.id)
+              const sentenceKey = `${i.id}-sentence`
+              return (
+                <li
+                  key={i.id}
+                  style={{ background: t.card, border: `1px solid ${t.borderSoft}`, borderRadius: 8, minWidth: 0, overflow: 'hidden' }}
+                >
+                  <div
+                    {...(hasContext ? {
+                      role: 'button', tabIndex: 0, 'aria-expanded': open,
+                      onClick: () => toggleExpanded(i.id),
+                      onKeyDown: (e: React.KeyboardEvent) => {
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleExpanded(i.id) }
+                      },
+                    } : {})}
+                    onMouseEnter={hasContext ? () => setHoverId(i.id) : undefined}
+                    onMouseLeave={hasContext ? () => setHoverId(null) : undefined}
+                    onFocus={hasContext ? e => { if (e.target === e.currentTarget && e.currentTarget.matches(':focus-visible')) setFocusId(i.id) } : undefined}
+                    onBlur={hasContext ? () => setFocusId(null) : undefined}
+                    style={{
+                      display: 'flex', alignItems: 'flex-start', gap: 8, padding: '8px 10px', cursor: hasContext ? 'pointer' : 'default',
+                      background: hasContext && hoverId === i.id ? t.inset : 'transparent',
+                      outline: focusId === i.id ? `2px solid ${t.primary}` : 'none', outlineOffset: -2,
+                    }}
+                  >
+                    {/* Non-expandable rows keep an empty slot so word text lines up across rows. */}
+                    <span aria-hidden="true" style={{ flexShrink: 0, width: 12, marginTop: 3, fontSize: 11, color: t.muted, display: 'inline-block', transform: open ? 'rotate(90deg)' : 'none', transition: 'transform 0.15s' }}>{hasContext ? '▶\uFE0E' : ''}</span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'baseline', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 14, fontWeight: 600, color: t.strong, overflowWrap: 'anywhere' }}>{i.text}</span>
+                        {i.phonetics && (
+                          <span style={{ fontSize: 12, color: t.muted, overflowWrap: 'anywhere' }}>{i.phonetics}</span>
+                        )}
+                      </div>
+                      {i.translation && (
+                        <div style={{ fontSize: 13, color: t.muted, overflowWrap: 'anywhere', marginTop: 2 }}>{i.translation}</div>
+                      )}
+                    </div>
+                    <SpeakerButton label={`Play pronunciation of ${i.text}`} speaking={speakingId === i.id} theme={t} onClick={() => toggleSpeak(i.id, i.text, i.sourceLang)} />
                   </div>
-                  {i.translation && (
-                    <div style={{ fontSize: 13, color: t.muted, overflowWrap: 'anywhere', marginTop: 2 }}>{i.translation}</div>
+                  {open && (
+                    <div style={{ background: t.inset, borderTop: `1px solid ${t.borderSoft}`, padding: '8px 10px 10px 30px' }}>
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                        <div style={{ flex: 1, minWidth: 0, fontSize: 13, lineHeight: 1.55, color: t.text, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>
+                          {i.prefix}<strong style={{ color: t.strong }}>{i.text}</strong>{i.suffix}
+                        </div>
+                        <SpeakerButton
+                          label="Play sentence"
+                          size={28}
+                          align="start"
+                          speaking={speakingId === sentenceKey}
+                          theme={t}
+                          onClick={() => toggleSpeak(sentenceKey, (i.prefix || '') + i.text + (i.suffix || ''), i.sourceLang)}
+                        />
+                      </div>
+                      {i.sentenceTranslation && (
+                        <div style={{ marginTop: 4, fontSize: 13, lineHeight: 1.5, color: t.muted, overflowWrap: 'anywhere', wordBreak: 'break-word' }}>{i.sentenceTranslation}</div>
+                      )}
+                    </div>
                   )}
-                </div>
-                <SpeakerButton word={i.text} speaking={speakingId === i.id} theme={t} onClick={() => toggleSpeak(i)} />
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
         </>
       )}
