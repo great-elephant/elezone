@@ -468,7 +468,7 @@ export default function StudyUI({ items, mode, settings, onClose, viewportOffset
         </>
       )}
 
-      <div key={activeItem.id} style={{ ...styles.card, ...(compact ? { borderColor: t.borderSoft } :{ borderColor: colorHex(activeItem.color) }), position: 'relative' }}>
+      <div key={activeItem.id} style={{ ...styles.card, ...(compact ? {} : { borderColor: colorHex(activeItem.color) }), position: 'relative' }}>
         {earnedSpark && (
           <>
             <style>{rewardStyles}</style>
@@ -688,10 +688,7 @@ function buildStyles(t: StudyTheme, compact: boolean): Record<string, React.CSSP
     borderRadius: '50%'
   },
   card: {
-    background: t.card,
-    borderWidth: compact ? 1 : 2,
-    borderStyle: 'solid',
-    borderRadius: compact ? 10 : 16,
+    ...(compact ? {} : { background: t.card, borderWidth: 2, borderStyle: 'solid' as const, borderRadius: 16 }),
     flex: 1,
     minHeight: 0,
     display: 'flex',
@@ -728,7 +725,7 @@ function buildStyles(t: StudyTheme, compact: boolean): Record<string, React.CSSP
   cardBack: {
     padding: compact ? '10px 14px' : '14px 24px',
     borderTop: `1px solid ${t.borderSoft}`,
-    background: t.inset,
+    ...(compact ? {} : { background: t.inset }),
     textAlign: 'center'
   },
   targetWord: {
@@ -832,6 +829,15 @@ const sessionSummaryStyles = `
   }
 `
 
+function Stat({ value, label, color, t }: { value: string; label: string; color: string; t: StudyTheme }) {
+  return (
+    <div style={{ textAlign: 'center' }}>
+      <div style={{ fontSize: 18, fontWeight: 'bold', color }}>{value}</div>
+      <div style={{ fontSize: 12, color: t.muted, marginTop: 2 }}>{label}</div>
+    </div>
+  )
+}
+
 function Pill({ value, label, color, t }: { value: string; label: string; color: string; t: StudyTheme }) {
   return (
     <div style={{ background: t.pillBg, border: `1px solid ${t.borderSoft}`, borderRadius: 12, padding: '10px 16px', minWidth: 88 }}>
@@ -894,7 +900,7 @@ function SessionSummary({ correct, total, maxCombo, sparksEarned, mode, onClose,
   const dashoffset = CIRC - (ringPct / 100) * CIRC
 
   return (
-    <div style={{ position: 'relative', maxWidth: 600, margin: '0 auto', padding: '8px 0', overflow: 'hidden', minHeight: compact ? undefined : `calc(100vh - ${viewportOffset}px)`, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+    <div style={{ position: 'relative', maxWidth: 600, margin: '0 auto', padding: '8px 0', overflow: 'hidden', display: 'flex', flexDirection: 'column', ...(compact ? { height: `calc(100vh - ${viewportOffset}px)`, boxSizing: 'border-box' as const, gap: 10 } : { minHeight: `calc(100vh - ${viewportOffset}px)`, justifyContent: 'center' }) }}>
       <style>{sessionSummaryStyles}</style>
 
       <div style={{ position: 'absolute', inset: 0, overflow: 'hidden', pointerEvents: 'none', zIndex: 3 }}>
@@ -919,6 +925,53 @@ function SessionSummary({ correct, total, maxCombo, sparksEarned, mode, onClose,
         ))}
       </div>
 
+      {compact ? (
+        <>
+          <div style={{ flex: 1, minHeight: 0, overflow: 'auto', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center', position: 'relative', zIndex: 2 }}>
+            <div className="cxt-rank-pop" style={{ fontSize: 40, filter: `drop-shadow(0 0 14px ${rank.color}66)` }}>{rank.emoji}</div>
+            <div style={{ fontSize: 22, fontWeight: 'bold', color: rank.color, marginTop: 4 }}>{rank.title}</div>
+            <div style={{ color: t.muted, marginTop: 4, fontSize: 14 }}>
+              {isPassive ? `Reviewed ${total} cards` : `You completed ${total} cards`}
+            </div>
+            {!isPassive && (
+              <div style={{ position: 'relative', width: 148, height: 148, margin: '14px auto 4px', flex: 'none' }}>
+                <svg width="148" height="148" style={{ transform: 'rotate(-90deg)' }}>
+                  <circle cx="74" cy="74" r={R} stroke={t.ringTrack} strokeWidth={SW} fill="none" />
+                  <circle
+                    cx="74" cy="74" r={R} stroke={rank.color} strokeWidth={SW} fill="none"
+                    strokeDasharray={CIRC} strokeDashoffset={dashoffset} strokeLinecap="round"
+                    style={{ transition: 'stroke-dashoffset 1s cubic-bezier(0.22, 1, 0.36, 1)' }}
+                  />
+                </svg>
+                <div style={{ position: 'absolute', inset: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
+                  <div style={{ fontSize: 34, fontWeight: 'bold', color: t.strong }}>{accuracy}%</div>
+                  <div style={{ fontSize: 13, color: t.muted }}>{correct}/{total}</div>
+                </div>
+              </div>
+            )}
+            <div style={{ display: 'flex', justifyContent: 'center', gap: 28, flexWrap: 'wrap', marginTop: 14, paddingTop: 14, borderTop: `1px solid ${t.borderSoft}`, width: '100%' }}>
+              {!isPassive && <Stat value={`${correct}`} label="Correct" color={t.pill.correct} t={t} />}
+              {!isPassive && <Stat value={`🔥×${maxCombo}`} label="Best streak" color={t.pill.streak} t={t} />}
+              <Stat value={`+${sparksEarned} 🔥`} label="Sparks earned" color={t.pill.sparks} t={t} />
+            </div>
+          </div>
+          <div style={{ flex: 'none', minHeight: 64, display: 'flex', gap: 8, alignItems: 'center', position: 'relative', zIndex: 2 }}>
+            <button
+              onClick={onRestart}
+              style={{ background: 'none', border: 'none', color: t.muted, fontSize: 14, padding: '12px 8px', cursor: 'pointer', textDecoration: 'underline' }}
+            >
+              Study again
+            </button>
+            <button
+              ref={closeBtnRef}
+              onClick={onClose}
+              style={{ flex: 1, background: t.primary, color: t.primaryText, border: 'none', borderRadius: 8, padding: 12, fontSize: 15, fontWeight: 600, cursor: 'pointer' }}
+            >
+              {closeLabel}
+            </button>
+          </div>
+        </>
+      ) : (
       <div style={{
         background: t.summaryBg,
         border: `1px solid ${t.summaryBorder}`,
@@ -976,6 +1029,7 @@ function SessionSummary({ correct, total, maxCombo, sparksEarned, mode, onClose,
           </button>
         </div>
       </div>
+      )}
     </div>
   )
 }
